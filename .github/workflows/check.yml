@@ -1,0 +1,65 @@
+name: check
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  quick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-voice.txt
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: plugin/package-lock.json
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: native
+      - name: Python voice test dependency
+        run: python3 -m pip install -r requirements-voice.txt
+      - name: Plugin build dependency (package test builds dist/)
+        run: npm --prefix plugin ci
+      - name: Quick suite
+        run: scripts/check.sh --quick
+
+  playwright:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            plugin/package-lock.json
+      - name: Install Playwright and build dependencies
+        run: |
+          npm ci
+          npm --prefix plugin ci
+          npx playwright install --with-deps chromium
+      - name: L4 overlay/QAM (Playwright)
+        run: node plugin/tests/test_overlay.mjs
+
+  # Native e2e needs Xvfb, GPU/software rendering, and fonts; run it locally
+  # via `scripts/check.sh` on a machine with a display before tagging a release.

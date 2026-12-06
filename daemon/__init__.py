@@ -1,0 +1,1 @@
+"""Cornerman daemon package."""

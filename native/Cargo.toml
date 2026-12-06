@@ -1,0 +1,33 @@
+[package]
+name = "cornerman-overlay"
+version = "0.1.0"
+edition = "2024"
+description = "Transparent, display-only terminal overlay for Cornerman"
+license = "MIT"
+
+[dependencies]
+alacritty_terminal = "0.26"
+anyhow = "1"
+bytemuck = { version = "1", features = ["derive"] }
+env_logger = "0.11"
+futures-util = "0.3"
+glyphon = "0.12"
+image = { version = "0.25", default-features = false, features = ["png"] }
+log = "0.4"
+pollster = "1.0"
+raw-window-handle = "0.6"
+reqwest = { version = "0.13", default-features = false, features = ["json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net"] }
+tokio-tungstenite = "0.30"
+unicode-width = "0.2"
+url = "2"
+wgpu = "30"
+winit = { version = "0.30.13", default-features = false, features = ["x11", "rwh_06"] }
+x11rb = "0.14"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

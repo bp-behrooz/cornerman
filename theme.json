@@ -1,0 +1,49 @@
+{
+  "comment": "The only hand-edited terminal palette. The daemon answers OSC 4/10/11/12 from it, native/src/term.rs parses it at build time, and web/term.js imports it into the bundle. The QAM chrome does not use it.",
+  "dark": {
+    "fg": "#d8dee9",
+    "bg": "#12161c",
+    "cursor": "#f8f8f2",
+    "ansi": [
+      "#1e222a",
+      "#e06c75",
+      "#98c379",
+      "#e5c07b",
+      "#61afef",
+      "#c678dd",
+      "#56b6c2",
+      "#abb2bf",
+      "#5c6370",
+      "#e06c75",
+      "#98c379",
+      "#e5c07b",
+      "#61afef",
+      "#c678dd",
+      "#56b6c2",
+      "#ffffff"
+    ]
+  },
+  "light": {
+    "fg": "#1b1b1b",
+    "bg": "#ffffff",
+    "cursor": "#1b1b1b",
+    "ansi": [
+      "#000000",
+      "#c2272d",
+      "#00844a",
+      "#af7c00",
+      "#0078b6",
+      "#774bcb",
+      "#0d9298",
+      "#898f9c",
+      "#535864",
+      "#e54c4a",
+      "#00a467",
+      "#c99500",
+      "#009ada",
+      "#946aee",
+      "#30a4aa",
+      "#ffffff"
+    ]
+  }
+}

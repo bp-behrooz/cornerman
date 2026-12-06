@@ -1,0 +1,403 @@
+<!doctype html>
+<html>
+  <head><meta charset="utf-8" /><title>cornerman L4 harness</title></head>
+  <body>
+    <div id="root"></div>
+    <div id="settings"></div>
+    <script>
+      // What Decky Loader installs before the plugin bundle runs, plus the
+      // test's config/status/control knobs.
+      window.__calls = [];
+      window.__apiCalls = [];
+      window.__ui = null;
+      window.__uiSeq = 0;
+      window.__previewSession = null;
+      window.__inGame = false;
+      window.__qamVisible = true;
+      window.__debug = false;
+      window.__voiceAvailable = true;
+      window.__voiceSetup = { running: false, state: "idle", step: "", error: null };
+
+      const agent = (name, session, command = "bash", cwd = "~/proj") =>
+        ({ name, session, command, cwd });
+
+      window.__config = {
+        host: "127.0.0.1", port: 8734, token: "", source: "",
+        agents: [
+          agent("Local shell", "local-shell", "bash", "~/src"),
+          agent("Remote pi", "remote-pi", "ssh -t agent 'cd ~/proj && pi'", "~/proj"),
+          agent("Review", "review", "bash", "~/review"),
+        ],
+        rex_hosts: [],
+        overlay: { render_w: 1280, render_h: 720 },
+        tts: false,
+        tts_volume: 80,
+        native: true,
+        native_opacity: 0.82,
+        qam_widths: {},
+        url: "http://127.0.0.1:8734",
+      };
+
+      window.__sessions = [
+        { session: "local-shell", alive: false, exit: null, records: 0, worst: null },
+        { session: "remote-pi", alive: true, exit: null, records: 1,
+          worst: { id: "r1", state: "working", app: "pi", msg: "Reading", seq: 1 } },
+        { session: "review", alive: true, exit: null, records: 1,
+          worst: { id: "b1", state: "blocked", msg: "Approve deploy?", seq: 2 } },
+      ];
+      window.__setSessions = (sessions) => { window.__sessions = sessions; };
+
+      window.__nativeStatus = () => ({
+        enabled: window.__config.native,
+        running: window.__config.native,
+        pid: window.__config.native ? 1234 : null,
+        exit: null, starting: false, error: null,
+        binary: "/tmp/cornerman-overlay", log: "/tmp/native.log",
+        log_tail: "", opacity: window.__config.native_opacity,
+        state: { mode: "hidden", visible: false, qam: window.__qamVisible },
+      });
+
+      const qamSidebar = {
+        __bg: "rgb(27, 64, 112)",
+        getBoundingClientRect: () => ({
+          left: 1520, right: 1920, width: 400, height: 800,
+        }),
+      };
+      const qamBackdrop = {
+        __bg: "rgba(0, 0, 0, 0.4)",
+        getBoundingClientRect: () => ({
+          left: 600, right: 1920, width: 1320, height: 800,
+        }),
+      };
+      const qamGlass = {
+        __bg: "rgba(20, 20, 20, 0.3)",
+        getBoundingClientRect: () => ({
+          left: 1170, right: 1920, width: 750, height: 800,
+        }),
+      };
+      window.__navTrees = [{
+        id: "QuickAccess",
+        m_Root: { m_element: { ownerDocument: { defaultView: {
+          innerWidth: 1920, innerHeight: 800,
+          getComputedStyle: (el) => ({ backgroundColor: el.__bg || "transparent" }),
+          document: {
+            hasFocus: () => window.__qamVisible,
+            querySelectorAll: () => [qamBackdrop, qamGlass, qamSidebar],
+          },
+        } } } },
+      }];
+
+      window.NotificationStore = {
+        BIsUserInGame: () => window.__inGame,
+      };
+
+      // Mirror the Steam build plugins actually run on: buttons arrive as
+      // messages, while RegisterForControllerStateChanges (the API that had
+      // sRightStickY) is absent. The daemon reads the analog stick separately.
+      window.__buttonListeners = [];
+      window.SteamClient = {
+        Input: {
+          RegisterForControllerInputMessages: (cb) => {
+            window.__buttonListeners.push(cb);
+            return {
+              unregister: () => {
+                window.__buttonListeners = window.__buttonListeners
+                  .filter((listener) => listener !== cb);
+              },
+            };
+          },
+        },
+      };
+      window.__button = (index, button, pressed) => {
+        for (const listener of [...window.__buttonListeners])
+          listener(index, button, pressed);
+      };
+
+      const config = () => window.__config;
+      // The real backend serializes JSON on every call; return fresh objects so
+      // React sees changed arrays/objects after in-place test mutations.
+      const snapshot = () => JSON.parse(JSON.stringify(window.__config));
+      const find = (name) => config().agents.find((a) => a.name === name);
+      const live = (session) => window.__sessions.find((s) => s.session === session);
+
+      window.__DECKY_SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED_deckyLoaderAPIInit = {
+        connect: () => ({
+          toaster: { toast: (x) => window.__calls.push(["toast", x]) },
+          routerHook: {},
+          call: async (name, ...args) => {
+            window.__apiCalls.push([name, ...args]);
+            if (name === "get_config") return snapshot();
+            if (name === "get_preview_session")
+              return { session: window.__previewSession || null };
+            if (name === "set_preview_session") {
+              window.__previewSession = args[0] || null;
+              return { ok: true, session: window.__previewSession };
+            }
+            if (name === "get_sessions")
+              return { sessions: JSON.parse(JSON.stringify(window.__sessions)) };
+            if (name === "get_voice")
+              return window.__voice || {
+                mode: "idle", session: null, recording: false, focused: null,
+                speaking: null, pending: [],
+              };
+            if (name === "get_native_status") return window.__nativeStatus();
+            if (name === "get_sources")
+              return {
+                sources: [
+                  { id: "1", name: "mic.test", label: "Test Microphone", monitor: false },
+                  { id: "2", name: "alsa_input.pci-0.analog-stereo",
+                    label: "Built-in Audio Analog Stereo", monitor: false },
+                  { id: "3", name: "alsa_output.hdmi.monitor",
+                    label: "Monitor of TV", monitor: true },
+                ],
+                default: "mic.test", default_label: "Test Microphone",
+                sink: "alsa_output.pci-0.analog-stereo",
+              };
+            if (name === "get_diagnostics")
+              return { url: config().url, debug: !!window.__debug,
+                       health: { ok: true, version: "test",
+                                 stt: { engine: "faster-whisper",
+                                        model: "base.en", available: !!window.__voiceAvailable } },
+                       env: { ssh_agent: true } };
+            if (name === "get_tts")
+              return { enabled: config().tts, available: !!window.__voiceAvailable,
+                       engine: window.__voiceAvailable ? "espeak" : null,
+                       env_enabled: false, volume: config().tts_volume };
+            if (name === "get_voice_setup")
+              return { ...window.__voiceSetup };
+            if (name === "install_voice") {
+              window.__voiceSetup = { running: true, state: "running", step: "creating python venv", error: null };
+              setTimeout(() => {
+                window.__voiceAvailable = true;
+                window.__voiceSetup = { running: false, state: "done", step: "voice support ready", error: null };
+              }, 120);
+              return { ok: true, ...window.__voiceSetup };
+            }
+            if (name === "set_tts") {
+              config().tts = !!args[0];
+              return { enabled: config().tts, available: true, engine: "espeak",
+                       volume: config().tts_volume, ok: true, saved: config().tts };
+            }
+            if (name === "set_tts_volume") {
+              config().tts_volume = Number(args[0]);
+              return { ...snapshot(), ok: true };
+            }
+            if (name === "test_tts")
+              return { ok: true, engine: "espeak", text: args[0],
+                       volume: config().tts_volume };
+            if (name === "set_ui") {
+              window.__uiSeq += 1;
+              window.__ui = args[0];
+              return { ...args[0], seq: window.__uiSeq, updated: Date.now() / 1000 };
+            }
+            if (name === "set_native") {
+              config().native = !!args[0];
+              return { ok: true, config: snapshot(), native: window.__nativeStatus() };
+            }
+            if (name === "set_native_opacity") {
+              config().native_opacity = Number(args[0]);
+              return snapshot();
+            }
+            if (name === "set_terminal_theme") {
+              config().theme = args[0] === "light" ? "light" : "dark";
+              return snapshot();
+            }
+            if (name === "restart_native") return window.__nativeStatus();
+            if (name === "force_hide_overlay") return { ok: true };
+            if (name === "set_overlay") {
+              const [render_w, render_h] = args;
+              config().overlay = { render_w, render_h };
+              return snapshot();
+            }
+            if (name === "set_qam_width") {
+              const [key, width] = args;
+              const widths = { ...(config().qam_widths || {}) };
+              if (Number(width) > 0) widths[key] = Number(width);
+              else delete widths[key];
+              config().qam_widths = widths;
+              return { ...snapshot(), ok: true, key, width: widths[key] };
+            }
+            if (name === "ensure_calibration_session") {
+              const session = "cornerman_calibration_preview";
+              if (!window.__sessions.some((s) => s.session === session)) {
+                window.__sessions.push({
+                  session, alive: true, exit: null, records: 0, worst: null,
+                });
+              }
+              return { ok: true, session, already: false };
+            }
+            if (name === "stop_calibration_session") {
+              window.__sessions = window.__sessions.filter(
+                (s) => s.session !== "cornerman_calibration_preview");
+              return { ok: true, stopped: true };
+            }
+            if (name === "set_source") {
+              config().source = args[0];
+              return snapshot();
+            }
+            if (name === "set_config") {
+              const [host, port, token, source] = args;
+              Object.assign(config(), { host, port, token, source });
+              return snapshot();
+            }
+            if (name === "save_agent") {
+              const [name, command, cwd, session] = args;
+              if (!name || find(name)) return { ok: false, error: "agent name required" };
+              const slug = session || name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+              config().agents.push({ name, command, cwd, session: slug });
+              config().agents.sort((a, b) => a.name.localeCompare(b.name));
+              return { ...snapshot(), ok: true, agent: name };
+            }
+            if (name === "update_agent") {
+              const [oldName, newName, command, cwd] = args;
+              const a = find(oldName);
+              if (!a) return { ok: false, error: "no such agent" };
+              if (newName !== oldName && find(newName))
+                return { ok: false, error: "agent name already exists" };
+              a.name = newName; a.command = command; a.cwd = cwd;
+              config().agents.sort((x, y) => x.name.localeCompare(y.name));
+              return { ...snapshot(), ok: true, agent: newName };
+            }
+            if (name === "delete_agent") {
+              config().agents = config().agents.filter((a) => a.name !== args[0]);
+              return { ...snapshot(), ok: true };
+            }
+            if (name === "duplicate_agent") {
+              const source = find(args[0]);
+              if (!source) return { ok: false, error: "no such agent" };
+              const copy = { ...source, name: `${source.name} copy`,
+                             session: `${source.session}-copy` };
+              config().agents.push(copy);
+              config().agents.sort((a, b) => a.name.localeCompare(b.name));
+              return { ...snapshot(), ok: true, agent: copy.name };
+            }
+            window.__unknownSshHosts = window.__unknownSshHosts || {};
+            if (name === "check_ssh_host") {
+              const raw = String(args[0] || args[1] || "");
+              const match = Object.keys(window.__unknownSshHosts).find((h) => raw.includes(h));
+              if (match) return { ok: true, ssh: true, known: false, ...window.__unknownSshHosts[match] };
+              return { ok: true, ssh: true, known: true, host: "known" };
+            }
+            if (name === "trust_ssh_host") {
+              const line = String(args[0] || "");
+              const host = line.split(/\s+/)[0];
+              delete window.__unknownSshHosts[host];
+              return { ok: true, host, fingerprint: String(args[1] || "") };
+            }
+            if (name === "start_agent") {
+              const a = find(args[0]);
+              if (!a) return { ok: false, error: "no such agent" };
+              const unk = Object.keys(window.__unknownSshHosts).find((h) =>
+                /^ssh(?:\s|$)/.test(a.command) && a.command.includes(h)
+              );
+              if (unk) {
+                return { ok: false, error: `unknown SSH host ${unk}`, unknown_host: window.__unknownSshHosts[unk] };
+              }
+              let s = live(a.session);
+              if (!s) {
+                s = { session: a.session, alive: true, exit: null,
+                      records: 0, worst: null };
+                window.__sessions.push(s);
+              }
+              s.alive = true;
+              return { ok: true, pid: 7, session: a.session, name: a.name };
+            }
+            if (name === "stop_agent") {
+              const a = find(args[0]);
+              if (!a) return { ok: false, error: "no such agent" };
+              const s = live(a.session);
+              if (s) { s.alive = false; s.worst = null; }
+              return { ok: true };
+            }
+            if (name === "spawn_test_agent") {
+              // Transient diagnostic, like the calibration pty: never saved
+              // to the agent list.
+              if (!live("cornerman_test_agent")) {
+                window.__sessions.push({ session: "cornerman_test_agent",
+                                         alive: true, exit: null,
+                                         records: 0, worst: null });
+              }
+              return { ok: true, pid: 11, session: "cornerman_test_agent",
+                       name: "Test agent" };
+            }
+            if (name === "stop_test_agent") {
+              const s = live("cornerman_test_agent");
+              if (s) { s.alive = false; s.worst = null; }
+              return { ok: true, stopped: Boolean(s),
+                       session: "cornerman_test_agent" };
+            }
+            if (name === "ptt_start") {
+              window.__voice = { mode: "recording", session: args[1],
+                                 recording: true, focused: null,
+                                 speaking: null, pending: [] };
+              return { ok: true, recording: true, session: args[1] };
+            }
+            if (name === "ptt_stop") {
+              window.__voice = { mode: "idle", session: null,
+                                 recording: false, focused: null,
+                                 speaking: null, pending: [] };
+              return { ok: true, text: "hello", sent: "hello", level_dbfs: -20 };
+            }
+            if (name === "test_connection")
+              return { ok: true, version: "0.1.0", sessions: ["remote-pi"] };
+            if (name === "get_rex_hosts")
+              return { hosts: JSON.parse(JSON.stringify(window.__rexHosts || [])) };
+            if (name === "save_rex_host") {
+              const [label, endpoint, id] = args;
+              const unk = Object.keys(window.__unknownSshHosts || {}).find((h) => endpoint.includes(h));
+              if (unk) {
+                return { ok: false, error: `unknown SSH host ${unk}`, unknown_host: window.__unknownSshHosts[unk] };
+              }
+              const hid = id || label.toLowerCase();
+              const prev = (window.__rexHosts || []).find((h) => h.id === hid);
+              const entry = {
+                id: hid, label, endpoint,
+                connected: prev ? prev.connected : true,
+                blocks: prev ? prev.blocks : 0,
+              };
+              config().rex_hosts = [
+                ...(config().rex_hosts || []).filter((h) => h.id !== hid),
+                { id: entry.id, label: entry.label, endpoint: entry.endpoint },
+              ];
+              window.__rexHosts = [
+                ...(window.__rexHosts || []).filter((h) => h.id !== hid),
+                entry,
+              ];
+              return { ...snapshot(), ok: true, host: entry };
+            }
+            if (name === "delete_rex_host") {
+              config().rex_hosts = (config().rex_hosts || []).filter((h) => h.id !== args[0]);
+              window.__rexHosts = (window.__rexHosts || []).filter((h) => h.id !== args[0]);
+              window.__sessions = (window.__sessions || []).filter((s) => s.host_id !== args[0]);
+              return { ...snapshot(), ok: true };
+            }
+            if (name === "test_rex_host")
+              return { ok: true, version: "1.0.1", sessions: 1 };
+            if (name === "spawn_rex_session")
+              return { ok: true, session: String(args[0] || "rex-session") };
+            if (name === "stop_session") {
+              const s = live(args[0]);
+              if (s) { s.alive = false; s.worst = null; }
+              return { ok: true };
+            }
+            if (name === "send_input") return { ok: true };
+            if (name === "ack_record") return { ok: true, changed: false };
+            if (name === "ack_finished") return { ok: true, changed: false };
+            if (name === "scroll_preview")
+              return { ok: true, delta: Number(args[1]) || 0 };
+            if (name === "send_key")
+              return { ok: true, key: String(args[1] || "") };
+            if (name === "input_status")
+              return {
+                ok: true, active: false, source: "none", device: "",
+                events: 0, y: 0, scrolls: 0, keys: 0,
+              };
+            if (name === "client_log") return { ok: true };
+            throw new Error(`Unrecognized RPC: ${name}`);
+          },
+        }),
+      };
+    </script>
+    <script src="out/bundle.js"></script>
+  </body>
+</html>

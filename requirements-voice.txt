@@ -1,0 +1,6 @@
+# Voice-path tests: the daemon tests use numpy for the fake recorder/PCM
+# helpers. Without it they skip (a minimal environment still runs the rest).
+#
+# faster-whisper is a runtime option for real STT, not a test dependency; the
+# tests use fixtures/fake_stt.
+numpy>=1.24

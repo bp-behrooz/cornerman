@@ -1,0 +1,27 @@
+#!/bin/sh
+# Stand-in for pactl in the /sources tests.
+case "$1" in
+  get-default-source) echo "alsa_input.test" ;;
+  get-default-sink) echo "alsa_output.test" ;;
+  list)
+    if [ "$2" = "short" ]; then
+      printf '1\talsa_input.test\tPipeWire\ts16le 1ch 48000Hz\tIDLE\n2\talsa_output.hdmi.monitor\tPipeWire\ts16le 2ch 48000Hz\tIDLE\n'
+    elif [ "$2" = "sources" ]; then
+      cat <<'EOF'
+Source #1
+	State: RUNNING
+	Name: alsa_input.test
+	Description: Test Microphone
+	Driver: PipeWire
+	Monitor of Sink: n/a
+
+Source #2
+	State: IDLE
+	Name: alsa_output.hdmi.monitor
+	Description: Monitor of HDMI Output
+	Driver: PipeWire
+	Monitor of Sink: alsa_output.hdmi
+EOF
+    fi
+    ;;
+esac
