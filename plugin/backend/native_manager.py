@@ -19,6 +19,8 @@ NATIVE_HEARTBEAT_STALE = 15.0
 class NativeOverlayManager:
     """Manage the native cornerman-overlay binary and process lifecycle."""
 
+    LOG_MAX_BYTES = 1_000_000
+
     def __init__(self, get_config):
         self._get_config = get_config
         self._lock = threading.RLock()
@@ -230,6 +232,30 @@ class NativeOverlayManager:
             self.restart_native_sync("heartbeat")
             return True
 
+    def rotate_log_if_needed(self, live=False):
+        """Cap native.log at LOG_MAX_BYTES (+ one .1 backup), even while running."""
+        try:
+            size = os.path.getsize(self._native_log)
+        except OSError:
+            return
+        if size <= self.LOG_MAX_BYTES:
+            return
+        try:
+            if not live:
+                os.replace(self._native_log, self._native_log + ".1")
+                return
+            tmp = self._native_log + ".1.tmp"
+            with open(self._native_log, "rb") as src:
+                if size > self.LOG_MAX_BYTES:
+                    src.seek(size - self.LOG_MAX_BYTES)
+                data = src.read()
+            with open(tmp, "wb") as dst:
+                dst.write(data)
+            os.replace(tmp, self._native_log + ".1")
+            os.truncate(self._native_log, 0)
+        except OSError:
+            pass
+
     def ensure_native(self):
         """Keep one native renderer alive while the setting is enabled."""
         with self._lock:
@@ -241,7 +267,8 @@ class NativeOverlayManager:
             if proc is not None:
                 code = proc.poll()
                 if code is None:
-                    self.restart_native_if_stale()
+                    if not self.restart_native_if_stale():
+                        self.rotate_log_if_needed(live=True)
                     return
                 self._native_proc = None
                 self._native_exit = code
@@ -261,7 +288,8 @@ class NativeOverlayManager:
                     )
             if self._native_pid:
                 if self._is_overlay_pid(self._native_pid):
-                    self.restart_native_if_stale()
+                    if not self.restart_native_if_stale():
+                        self.rotate_log_if_needed(live=True)
                     return  # adopted renderer from a previous plugin instance
                 self._native_pid = None
                 try:
@@ -298,14 +326,9 @@ class NativeOverlayManager:
                 env.pop("CORNERMAN_TOKEN", None)
             try:
                 os.makedirs(os.path.dirname(self._native_log), exist_ok=True)
-                try:
-                    if os.path.getsize(self._native_log) > 2_000_000:
-                        os.replace(self._native_log, self._native_log + ".1")
-                except OSError:
-                    pass
+                self.rotate_log_if_needed(live=False)
                 args = [
                     binary,
-                    "--verbose",
                     "--url",
                     cfg["url"],
                     "--opacity",
@@ -313,6 +336,8 @@ class NativeOverlayManager:
                     "--state-file",
                     self._native_state_file,
                 ]
+                if PluginPaths.debug_enabled():
+                    args.append("--verbose")
                 if (
                     PluginPaths.cm_env(env, "KEEP_MAPPED", "").strip().lower()
                     in ("1", "true", "yes", "on")

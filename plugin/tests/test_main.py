@@ -722,7 +722,7 @@ class PluginBackendTest(unittest.TestCase):
             popen.return_value = FakeProc()
             plugin._native.ensure_native()
         args = popen.call_args.args[0]
-        self.assertIn("--verbose", args)
+        self.assertNotIn("--verbose", args)
         self.assertIn("--hide-grace-ms", args)
         self.assertEqual(args[args.index("--hide-grace-ms") + 1], "250")
         self.assertEqual(args[args.index("--url") + 1], "http://127.0.0.1:9000")
@@ -1112,3 +1112,45 @@ class PluginBackendTest(unittest.TestCase):
             ensure.assert_called_once()
             apply_tts.assert_called_once()
             apply_rex.assert_called_once()
+
+    def test_native_spawn_verbose_only_in_debug(self):
+        plugin = self.mod.Plugin()
+        with mock.patch.dict(
+            os.environ, {"CORNERMAN_DEBUG": "1"}, clear=False
+        ), mock.patch.object(
+            plugin._native, "native_binary", return_value="/bin/true"
+        ), mock.patch.object(native_manager.subprocess, "Popen") as popen:
+            popen.return_value = FakeProc()
+            plugin._native.ensure_native()
+        args = popen.call_args.args[0]
+        self.assertIn("--verbose", args)
+
+    def test_native_live_log_rotation_truncates_append_file(self):
+        plugin = self.mod.Plugin()
+        log_path = Path(plugin._native._native_log)
+        backup_path = Path(plugin._native._native_log + ".1")
+        with mock.patch.object(plugin._native, "LOG_MAX_BYTES", 4096):
+            with open(log_path, "ab") as f:
+                f.write(b"old-line\n" * 600)
+                f.flush()
+                plugin._native.rotate_log_if_needed(live=True)
+                f.write(b"fresh-line\n")
+                f.flush()
+        self.assertTrue(backup_path.exists())
+        self.assertEqual(backup_path.stat().st_size, 4096)
+        self.assertEqual(log_path.read_bytes(), b"fresh-line\n")
+
+    def test_daemon_spawn_sets_log_file_env(self):
+        from backend import daemon_manager
+        plugin = self.mod.Plugin()
+        with mock.patch.object(plugin._daemon, "health", return_value=None), mock.patch.object(
+            PluginPaths, "daemon_script", return_value="/bin/true"
+        ), mock.patch.object(
+            PluginPaths, "python_executable", return_value="/usr/bin/python3"
+        ), mock.patch.object(
+            daemon_manager.subprocess, "Popen"
+        ) as popen:
+            popen.return_value = FakeProc()
+            plugin._daemon.ensure_daemon()
+        env = popen.call_args.kwargs["env"]
+        self.assertTrue(env.get("CORNERMAN_LOG_FILE", "").endswith("daemon.log"))

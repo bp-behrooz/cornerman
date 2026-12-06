@@ -1357,5 +1357,34 @@ class TestTerminalColorQueries(DaemonCase):
         self.assertIn("1b5d31313b7267623a313231322f313631362f31633163", reply)
 
 
+class TestDaemonLogRotation(unittest.TestCase):
+    """DaemonEnv.log rotates CORNERMAN_LOG_FILE in-process so logs stay bounded."""
+
+    def test_log_rotates_in_process_and_caps_size(self):
+        from unittest import mock
+        if str(ROOT) not in sys.path:
+            sys.path.insert(0, str(ROOT))
+        from daemon.core.env import DaemonEnv
+
+        with tempfile.TemporaryDirectory() as tmp:
+            log_path = Path(tmp) / "daemon.log"
+            backup_path = Path(tmp) / "daemon.log.1"
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "CORNERMAN_LOG_FILE": str(log_path),
+                    "CORNERMAN_LOG_MAX_BYTES": "4096",
+                },
+                clear=False,
+            ):
+                for i in range(140):
+                    DaemonEnv.log(f"entry-{i:03d} " + ("x" * 90))
+            self.assertTrue(log_path.exists())
+            self.assertTrue(backup_path.exists())
+            self.assertLess(log_path.stat().st_size, 8192)
+            self.assertLess(backup_path.stat().st_size, 8192)
+            self.assertIn("entry-139", log_path.read_text(encoding="utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

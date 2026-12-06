@@ -186,10 +186,11 @@ class DaemonManager:
                     os.path.dirname(log), exist_ok=True
                 )  # spawn must not depend on Save
                 try:
-                    if os.path.getsize(log) > 5_000_000:
+                    if os.path.getsize(log) > 1_000_000:
                         os.replace(log, log + ".1")
                 except OSError:
                     pass
+                env["CORNERMAN_LOG_FILE"] = log
                 with open(log, "ab") as out:
                     self._daemon_proc = subprocess.Popen(
                         [PluginPaths.python_executable(env), script, str(cfg["port"])],

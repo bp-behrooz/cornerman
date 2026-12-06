@@ -3,11 +3,16 @@
 import hashlib
 import hmac
 import os
+import threading
 import time
 
 
 class DaemonEnv:
     """Environment, logging, and auth helpers for the Cornerman daemon."""
+
+    DEFAULT_LOG_MAX_BYTES = 1_000_000
+    MIN_LOG_MAX_BYTES = 4096
+    _log_lock = threading.Lock()
 
     @staticmethod
     def cm_env(env, suffix, default=""):
@@ -19,10 +24,31 @@ class DaemonEnv:
                 return val
         return default
 
-    @staticmethod
-    def log(message):
-        """One line on the daemon's stdout (the plugin appends it to daemon.log)."""
-        print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {message}", flush=True)
+    @classmethod
+    def log_max_bytes(cls):
+        raw = cls.cm_env(None, "LOG_MAX_BYTES", "")
+        try:
+            value = int(raw) if raw else cls.DEFAULT_LOG_MAX_BYTES
+        except ValueError:
+            value = cls.DEFAULT_LOG_MAX_BYTES
+        return max(cls.MIN_LOG_MAX_BYTES, value)
+
+    @classmethod
+    def log(cls, message):
+        """Write one timestamped log line, rotating CORNERMAN_LOG_FILE if set."""
+        line = f"{time.strftime('%Y-%m-%d %H:%M:%S')} {message}\n"
+        log_path = cls.cm_env(None, "LOG_FILE")
+        if log_path:
+            with cls._log_lock:
+                try:
+                    if os.path.exists(log_path) and os.path.getsize(log_path) >= cls.log_max_bytes():
+                        os.replace(log_path, log_path + ".1")
+                    with open(log_path, "a", encoding="utf-8") as f:
+                        f.write(line)
+                    return
+                except OSError:
+                    pass
+        print(line, end="", flush=True)
 
     @staticmethod
     def log_tail(data, limit=4096):
