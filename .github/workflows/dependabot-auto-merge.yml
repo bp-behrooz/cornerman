@@ -1,6 +1,10 @@
 name: dependabot-auto-merge
 
-on: pull_request_target
+on:
+  schedule:
+    # Weekly on Mondays at 12:00 UTC (after Dependabot's weekly Monday batch + CI)
+    - cron: "0 12 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -12,20 +16,80 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    if: >-
-      github.event.pull_request.user.login == 'dependabot[bot]' &&
-      github.event.pull_request.head.repo.full_name == github.repository
     steps:
-      - name: Fetch Dependabot metadata
-        id: metadata
-        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
-        with:
-          github-token: "${{ secrets.GITHUB_TOKEN }}"
-      - name: Enable auto-merge for non-major Dependabot PR
-        if: >-
-          steps.metadata.outputs.update-type == 'version-update:semver-minor' ||
-          steps.metadata.outputs.update-type == 'version-update:semver-patch'
+      - name: Merge passing minor/patch Dependabot PRs
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_URL: ${{ github.event.pull_request.html_url }}
-        run: gh pr merge --auto --squash "$PR_URL"
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess, sys
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          branch_re = re.compile(r"^dependabot/.+-minor-patch-[0-9a-f]+$")
+
+          def gh(*args):
+              return subprocess.run(
+                  ["gh", *args],
+                  check=False,
+                  text=True,
+                  capture_output=True,
+              )
+
+          res = gh("api", f"repos/{repo}/pulls?state=open&per_page=100")
+          if res.returncode != 0:
+              print(res.stderr, file=sys.stderr)
+              sys.exit(res.returncode)
+
+          prs = json.loads(res.stdout)
+          merged = 0
+          for pr in prs:
+              num = pr["number"]
+              author = (pr.get("user") or {}).get("login")
+              head = pr.get("head") or {}
+              base = pr.get("base") or {}
+              head_repo = (head.get("repo") or {}).get("full_name")
+              head_ref = head.get("ref") or ""
+              if (
+                  author != "dependabot[bot]"
+                  or head_repo != repo
+                  or base.get("ref") != "main"
+                  or pr.get("draft")
+                  or not branch_re.match(head_ref)
+              ):
+                  continue
+
+              view = gh(
+                  "pr", "view", str(num),
+                  "--repo", repo,
+                  "--json", "mergeStateStatus,autoMergeRequest,statusCheckRollup",
+              )
+              if view.returncode != 0:
+                  print(f"#{num}: failed to inspect: {view.stderr.strip()}", file=sys.stderr)
+                  continue
+              info = json.loads(view.stdout)
+              status = info.get("mergeStateStatus")
+              checks = info.get("statusCheckRollup") or []
+              failed = any(
+                  (c.get("conclusion") or "").upper() in {
+                      "FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE",
+                  }
+                  for c in checks
+              )
+              if status == "CLEAN":
+                  out = gh("pr", "merge", str(num), "--repo", repo, "--squash", "--delete-branch")
+                  if out.returncode == 0:
+                      print(f"#{num} ({head_ref}): merged")
+                      merged += 1
+                  else:
+                      print(f"#{num} ({head_ref}): merge failed: {out.stderr.strip()}", file=sys.stderr)
+              elif status == "BLOCKED" and not failed and not info.get("autoMergeRequest"):
+                  out = gh("pr", "merge", str(num), "--repo", repo, "--auto", "--squash", "--delete-branch")
+                  if out.returncode == 0:
+                      print(f"#{num} ({head_ref}): auto-merge enabled")
+                  else:
+                      print(f"#{num} ({head_ref}): auto-merge failed: {out.stderr.strip()}", file=sys.stderr)
+              else:
+                  print(f"#{num} ({head_ref}): skipped (state={status}, failed={failed})")
+
+          print(f"done: merged {merged} PR(s)")
+          PY
