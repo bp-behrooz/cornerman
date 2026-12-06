@@ -277,6 +277,18 @@ assert.deepEqual(
     { 1: "Talk", 3: "Stop", 4: "Manage" },
     "live classic agent shows Talk/Stop/Manage with no stick-click keys"
 );
+// Talking when STT is missing fails fast with a clear Settings -> Audio toast.
+await page.evaluate(() => { window.__voiceAvailable = false; });
+await local.click();
+await waitFor(async () => (await calls()).some(
+    (c) => c[0] === "toast" && /Settings.*Audio/i.test(JSON.stringify(c))),
+    "missing STT toast points to Settings -> Audio");
+assert.equal(
+    await page.evaluate(() => window.__voice?.recording ?? false),
+    false,
+    "missing STT does not enter recording state"
+);
+await page.evaluate(() => { window.__voiceAvailable = true; });
 await local.click();
 await waitFor(async () => (await api()).some((c) => c[0] === "ptt_start"),
               "A talks to a running agent");

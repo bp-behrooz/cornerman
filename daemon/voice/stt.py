@@ -21,7 +21,7 @@ class SttEngine:
             from faster_whisper import WhisperModel
         except ImportError as e:
             raise RuntimeError(
-                "stt engine not installed: python3 -m pip install --user faster-whisper"
+                "STT engine not installed — install voice support in Settings → Audio"
             ) from e
 
         samples = AudioWav.wav_to_samples(audio_wav)
@@ -49,6 +49,13 @@ class SttEngine:
             "model": DaemonEnv.cm_env(None, "STT_MODEL", "base.en"),
             "available": available,
         }
+
+    @classmethod
+    def is_available(cls):
+        """Return True if the active STT engine is ready to transcribe."""
+        if cls.engine != cls.stt_engine_faster_whisper:
+            return True
+        return cls.stt_status()["available"]
 
 
 SttEngine.engine = SttEngine.stt_engine_faster_whisper

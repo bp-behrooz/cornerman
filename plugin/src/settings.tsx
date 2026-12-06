@@ -1393,6 +1393,17 @@ export const CornermanSettings = () => {
         });
     };
 
+    const reportVoiceFailure = (r: VoiceResult) => {
+        const raw = (r.error ?? "").trim();
+        const isSttMissing = r.code === "stt_missing" || /stt.*not installed/i.test(raw);
+        const cleaned = raw.replace(/^\d{3}:\s*/, "");
+        const msg = isSttMissing
+            ? "Voice input needs STT — open Settings → Audio to install voice support"
+            : (cleaned || "voice failed");
+        setNote(isSttMissing ? msg : `voice: ${msg}`);
+        toaster?.toast?.({ title: "Cornerman", body: msg });
+    };
+
     const activate = async (agent: Agent) => {
         try {
             const live = sessionsRef.current.find((s) => s.session === agent.session);
@@ -1438,7 +1449,7 @@ export const CornermanSettings = () => {
             }
             const r = await pttStart(config?.source ?? "", agent.session);
             if (r.ok === false) {
-                setNote(`voice: ${r.error}`);
+                reportVoiceFailure(r);
                 return;
             }
             setRecording(agent.session);
@@ -1486,7 +1497,7 @@ export const CornermanSettings = () => {
             }
             const r = await pttStart(config?.source ?? "", sess.session);
             if (r.ok === false) {
-                setNote(`voice: ${r.error}`);
+                reportVoiceFailure(r);
                 return;
             }
             setRecording(sess.session);
@@ -2222,7 +2233,7 @@ export const CornermanSettings = () => {
                                 void pttStart(config?.source ?? "", TEST_SESSION)
                                     .then((r) => {
                                         if (r.ok === false) {
-                                            setNote(`voice: ${r.error}`);
+                                            reportVoiceFailure(r);
                                         } else {
                                             setRecording(TEST_SESSION);
                                             setNote("talking to Test agent");

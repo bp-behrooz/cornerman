@@ -1010,6 +1010,7 @@ class TestVoiceGate(DaemonCase):
 
     extra_env = {
         "CORNEMAN_RECORDER": FAKE_RECORDER + " hang",
+        "PYTHONPATH": str(ROOT / "daemon" / "tests" / "fake_stt"),
         "CORNEMAN_TTS": "1",
         "CORNEMAN_TTS_CMD": (
             f"{sys.executable} -c \"import sys; open('/tmp/cornerman-tts-gate.txt','a')"
@@ -1056,7 +1057,10 @@ class TestVoiceGate(DaemonCase):
 
 
 class TestVoiceSilence(DaemonCase):
-    extra_env = {"CORNEMAN_RECORDER": FAKE_RECORDER + " silence"}
+    extra_env = {
+        "CORNEMAN_RECORDER": FAKE_RECORDER + " silence",
+        "PYTHONPATH": str(ROOT / "daemon" / "tests" / "fake_stt"),
+    }
 
     def test_silence_is_not_sent_to_the_engine(self):
         self.spawn("fake_agent.py")
@@ -1071,7 +1075,10 @@ class TestVoiceSilence(DaemonCase):
 class TestVoiceHang(DaemonCase):
     """A recorder that never emits must not keep the mic (PLAN M4 acceptance)."""
 
-    extra_env = {"CORNEMAN_RECORDER": FAKE_RECORDER + " hang"}
+    extra_env = {
+        "CORNEMAN_RECORDER": FAKE_RECORDER + " hang",
+        "PYTHONPATH": str(ROOT / "daemon" / "tests" / "fake_stt"),
+    }
 
     def test_stop_releases_the_mic(self):
         self.spawn("fake_agent.py")
@@ -1082,6 +1089,27 @@ class TestVoiceHang(DaemonCase):
         self.assertEqual(out["reason"], "no audio")
         self.assertTrue(self.post("/ptt/start", {})["recording"], "mic stayed hot")
         self.post("/ptt/stop", {})
+
+
+@unittest.skipIf(
+    importlib.util.find_spec("faster_whisper") is not None,
+    "faster_whisper is installed in host Python",
+)
+class TestVoiceMissingStt(DaemonCase):
+    """Starting PTT without STT installed fails fast with a clear error code."""
+
+    extra_env = {"CORNEMAN_RECORDER": FAKE_RECORDER + " tone"}
+
+    def test_ptt_start_fails_when_stt_is_missing(self):
+        self.spawn("fake_agent.py")
+        self.wait_for(lambda s: self.state(s) == "working")
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            self.post("/ptt/start", {})
+        self.assertEqual(ctx.exception.code, 503)
+        body = json.loads(ctx.exception.read().decode("utf-8"))
+        self.assertEqual(body.get("code"), "stt_missing")
+        self.assertIn("Settings", body.get("error", ""))
+        self.assertFalse(self.get("/voice")["recording"])
 
 
 class TestScrollMouseModes(DaemonCase):

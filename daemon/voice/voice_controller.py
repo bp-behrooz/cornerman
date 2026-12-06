@@ -51,6 +51,10 @@ class VoiceController:
         with self._lock:
             return self._focused
 
+    def is_recording(self):
+        with self._lock:
+            return bool(self._recording_session)
+
     # --- announcements -------------------------------------------------
     def observe(self, session, record):
         """Handle the session's current worst record."""

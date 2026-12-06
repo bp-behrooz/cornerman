@@ -455,6 +455,14 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/ptt/toggle":
             source = str(body.get("source") or "")
+            if not self.voice.is_recording() and s is not None and not SttEngine.is_available():
+                return self._json(
+                    {
+                        "error": "STT engine not installed — install voice support in Settings → Audio",
+                        "code": "stt_missing",
+                    },
+                    503,
+                )
             try:
                 action, rec_name, pcm = self.voice.toggle_recording(
                     s.name if s else None, source or None
@@ -503,6 +511,14 @@ class Handler(BaseHTTPRequestHandler):
     def _ptt_start(self, sess, source=""):
         if sess is None:
             return self._json({"error": "no session"}, 409)
+        if not SttEngine.is_available():
+            return self._json(
+                {
+                    "error": "STT engine not installed — install voice support in Settings → Audio",
+                    "code": "stt_missing",
+                },
+                503,
+            )
         try:
             self.voice.start_recording(sess.name, source or None)
         except NoRecorder as e:

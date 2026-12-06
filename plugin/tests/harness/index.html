@@ -327,6 +327,12 @@
                        session: "cornerman_test_agent" };
             }
             if (name === "ptt_start") {
+              if (!window.__voiceAvailable) {
+                return {
+                  ok: false,
+                  error: "503: STT engine not installed — install voice support in Settings → Audio",
+                };
+              }
               window.__voice = { mode: "recording", session: args[1],
                                  recording: true, focused: null,
                                  speaking: null, pending: [] };

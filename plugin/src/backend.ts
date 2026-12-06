@@ -130,6 +130,7 @@ export interface VoiceResult {
     recorder_error?: string | null;
     wav?: string | null;
     error?: string;
+    code?: string;
 }
 
 export interface VoiceStatus {
