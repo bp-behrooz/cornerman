@@ -2532,11 +2532,10 @@ export const CornermanSettings = () => {
                         onOptionsButton: () => openRexHost(host, `rex:${sess.session}`),
                     } : {})}
                     actionDescriptionMap={{
-                        [GamepadButton.OK]: "Talk",
+                        // Steam's footer doesn't map LSTICK_CLICK/RSTICK_CLICK to glyphs; they fall through onto (A).
+                        [GamepadButton.OK]: recording === sess.session ? "Send" : "Talk",
                         [GamepadButton.SECONDARY]: escMod ? "Escape" : "Close",
                         ...(host ? { [GamepadButton.OPTIONS]: "Manage" } : {}),
-                        [GamepadButton.RSTICK_CLICK]: "Enter",
-                        [GamepadButton.LSTICK_CLICK]: "↑↓",
                     }}>
                     <div data-agent={sess.session}
                          onClick={() => {
@@ -2670,15 +2669,19 @@ export const CornermanSettings = () => {
                                                     `key error: ${e}`));
                                             return;
                                         }
+                                        if (!live?.alive) return;
                                         void stopAgentNow(agent);
                                     }}
                                     onOptionsButton={() => openAgent(agent)}
                                     actionDescriptionMap={{
-                                        [GamepadButton.OK]: live?.alive ? "Talk" : "Start",
-                                        [GamepadButton.SECONDARY]: escMod ? "Escape" : "Stop",
+                                        // Steam's footer doesn't map LSTICK_CLICK/RSTICK_CLICK to glyphs; they fall through onto (A).
+                                        [GamepadButton.OK]: !live?.alive
+                                            ? "Start"
+                                            : recording === agent.session ? "Send" : "Talk",
+                                        ...(live?.alive ? {
+                                            [GamepadButton.SECONDARY]: escMod ? "Escape" : "Stop",
+                                        } : {}),
                                         [GamepadButton.OPTIONS]: "Manage",
-                                        [GamepadButton.RSTICK_CLICK]: "Enter",
-                                        [GamepadButton.LSTICK_CLICK]: "↑↓",
                                     }}>
                                     <div data-agent={agent.name}
                                          onClick={() => {

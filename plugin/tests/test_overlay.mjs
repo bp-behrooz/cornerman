@@ -260,6 +260,11 @@ const local = page.locator('[data-agent="Local shell"]');
 await local.hover();
 assert.equal(await ui().then((p) => p.preview), null,
              "stopped agent does not preview");
+assert.deepEqual(
+    await page.evaluate(() => window.__focusables["Local shell"].actionDescriptionMap),
+    { 1: "Start", 4: "Manage" },
+    "stopped classic agent shows Start + Manage and omits Stop and stick clicks"
+);
 await local.click();
 await waitFor(async () => (await api()).some((c) => c[0] === "start_agent"),
               "A starts a stopped agent");
@@ -267,9 +272,16 @@ let callsNow = await api();
 assert.ok(callsNow.some((c) => c[0] === "start_agent" && c[1] === "Local shell"));
 await waitFor(async () => !/stopped/.test(await local.innerText()),
               "local agent is alive");
+assert.deepEqual(
+    await page.evaluate(() => window.__focusables["Local shell"].actionDescriptionMap),
+    { 1: "Talk", 3: "Stop", 4: "Manage" },
+    "live classic agent shows Talk/Stop/Manage with no stick-click keys"
+);
 await local.click();
 await waitFor(async () => (await api()).some((c) => c[0] === "ptt_start"),
               "A talks to a running agent");
+await waitFor(async () => (await page.evaluate(() => window.__focusables["Local shell"].actionDescriptionMap[1])) === "Send",
+              "recording flips A action description to Send");
 callsNow = await api();
 assert.ok(callsNow.some((c) => c[0] === "ptt_start" && c[2] === "local-shell"),
           "talk targets the focused agent's session");
@@ -436,6 +448,16 @@ assert.equal(
     await page.evaluate(() => window.__focusables["rex_devbox_1"].actionDescriptionMap[3]),
     "Close",
     "Rex pane X action defaults to Close"
+);
+assert.equal(
+    await page.evaluate(() => window.__focusables["rex_devbox_1"].actionDescriptionMap[15]),
+    undefined,
+    "Rex pane does not set LSTICK_CLICK in actionDescriptionMap"
+);
+assert.equal(
+    await page.evaluate(() => window.__focusables["rex_devbox_1"].actionDescriptionMap[16]),
+    undefined,
+    "Rex pane does not set RSTICK_CLICK in actionDescriptionMap"
 );
 await page.evaluate(() => window.__button(0, 25, true));
 await waitFor(async () =>
