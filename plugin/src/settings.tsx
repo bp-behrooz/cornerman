@@ -563,6 +563,16 @@ export const CornermanSettings = () => {
         return () => { clearTimeout(first); clearTimeout(second); };
     }, [view, editing]);
 
+    const refreshVoiceCapabilities = async () => {
+        const [d, t] = await Promise.all([
+            getDiagnostics().catch(() => null),
+            getTts().catch(() => null),
+        ]);
+        if (d) setDiag(d);
+        if (t) setTtsState(t);
+        return [d, t] as const;
+    };
+
     // The mic list goes stale across suspend: PipeWire re-enumerates the
     // device and the old node name disappears until it comes back. Refresh
     // while Audio is open so the picker and the "missing" hint stay honest.
@@ -577,6 +587,7 @@ export const CornermanSettings = () => {
             if (!stopped) setTimeout(tick, 4000);
         };
         tick();
+        void refreshVoiceCapabilities();
         void getVoiceSetup().then((st) => {
             if (!stopped) setVoiceSetup(st);
         }).catch(() => {});
@@ -594,15 +605,16 @@ export const CornermanSettings = () => {
                 if (stopped) return;
                 setVoiceSetup(st);
                 if (!st.running && st.state === "done") {
-                    const [d, t] = await Promise.all([
-                        getDiagnostics().catch(() => null),
-                        getTts().catch(() => null),
-                    ]);
-                    if (!stopped) {
-                        if (d) setDiag(d);
-                        if (t) setTtsState(t);
-                        setNote("voice support ready");
+                    for (let attempt = 0; attempt < 6; attempt++) {
+                        const [d, t] = await refreshVoiceCapabilities();
+                        if (stopped) return;
+                        if (d?.health?.stt?.available && t?.available) break;
+                        if (attempt < 5) {
+                            await new Promise((r) => setTimeout(r, 500));
+                            if (stopped) return;
+                        }
                     }
+                    setNote("voice support ready");
                     return;
                 }
                 if (st.running && !stopped) {
@@ -1881,8 +1893,10 @@ export const CornermanSettings = () => {
                             : "unknown"}
                     </div>
                 </PanelSectionRow>
-                {(!diag?.health?.stt?.available || !tts?.available
-                        || voiceSetup?.running || voiceSetup?.state === "error") ? (
+                {(() => {
+                    const voiceLoaded = diag !== null && tts !== null;
+                    const voiceMissing = voiceLoaded && (!diag?.health?.stt?.available || !tts?.available);
+                    return (voiceMissing || voiceSetup?.running || voiceSetup?.state === "error") ? (
                     <>
                         <PanelSectionRow>
                             <ButtonItem
@@ -1912,7 +1926,8 @@ export const CornermanSettings = () => {
                             </div>
                         </PanelSectionRow>
                     </>
-                ) : null}
+                ) : null;
+                })()}
             </PanelSection>
         </Focusable>
     );

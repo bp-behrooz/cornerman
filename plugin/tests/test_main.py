@@ -1083,3 +1083,32 @@ class PluginBackendTest(unittest.TestCase):
                 stop_native.assert_called_once()
 
         asyncio.run(scenario())
+
+    def test_restart_local_daemon_waits_for_health_and_reapplies_state(self):
+        plugin = self.mod.Plugin()
+        plugin._daemon._tts_applied = (True, 80)
+        plugin._daemon._rex_applied = ()
+        health_calls = {"n": 0}
+
+        def fake_http_json(url, token=None, payload=None, timeout=2):
+            if url.endswith("/shutdown"):
+                return {"ok": True}
+            if url.endswith("/health"):
+                health_calls["n"] += 1
+                # Calls 1: drop check; Call 2: still starting; Call 3: healthy
+                if health_calls["n"] <= 2:
+                    raise OSError("connection refused")
+                return {"ok": True, "version": self.mod.DAEMON_VERSION}
+            return {"ok": True}
+
+        with mock.patch.object(
+            plugin._daemon._http, "http_json", side_effect=fake_http_json
+        ), mock.patch.object(plugin._daemon, "ensure_daemon") as ensure, mock.patch.object(
+            plugin._daemon, "apply_tts"
+        ) as apply_tts, mock.patch.object(
+            plugin._daemon, "apply_rex_hosts"
+        ) as apply_rex:
+            plugin._daemon.restart_local_daemon()
+            ensure.assert_called_once()
+            apply_tts.assert_called_once()
+            apply_rex.assert_called_once()

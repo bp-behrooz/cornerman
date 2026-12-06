@@ -93,6 +93,20 @@ class DaemonManager:
         except Exception:
             return True
 
+    def _wait_for_health(self, url, timeout=8.0):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            try:
+                self._http.http_json(f"{url}/health", timeout=0.5)
+                return True
+            except Exception:
+                time.sleep(0.1)
+        try:
+            self._http.http_json(f"{url}/health", timeout=0.5)
+            return True
+        except Exception:
+            return False
+
     def _terminate_daemon_proc(self):
         proc, self._daemon_proc = self._daemon_proc, None
         if proc is None:
@@ -232,6 +246,9 @@ class DaemonManager:
             self._tts_applied = None
             self._rex_applied = None
             self.ensure_daemon()
+            if self._wait_for_health(cfg["url"], timeout=8.0):
+                self.apply_tts()
+                self.apply_rex_hosts()
 
     def apply_tts(self):
         """Re-apply the QAM's TTS choice/volume after a daemon (re)start."""
