@@ -966,6 +966,77 @@ class TestRexSecurityAndConcurrency(unittest.TestCase):
         self.assertEqual(host._sync_session_view(ctrl, "s1"), [])
         self.assertIsNone(host._sync_session_view(ctrl, "s1"))
 
+    def test_rex_host_deduplicates_consecutive_error_logs(self):
+        logs = []
+        host = RexHost("h1", "box", "http://127.0.0.1:7297", log=logs.append)
+        attempts = {"n": 0}
+
+        class FakeCtrl:
+            def __init__(self, *_a, **_kw):
+                self.reconnect_token = "tok"
+
+            def connect(self, timeout=10.0):
+                attempts["n"] += 1
+                n = attempts["n"]
+                if n in (1, 2):
+                    raise ConnectionError("network unreachable")
+                if n == 3:
+                    raise ConnectionError("connection refused")
+                if n == 4:
+                    return {"type": "welcome"}
+                if n == 5:
+                    raise ConnectionError("network unreachable")
+                host._stop.set()
+                raise ConnectionError("stopped")
+
+            def close(self, clean=True):
+                pass
+
+        with mock.patch("daemon.rex.rex_host.RexControlClient", FakeCtrl), \
+                mock.patch.object(host, "_sync_initial", side_effect=lambda *_a: host._on_control_close("dropped")), \
+                mock.patch.object(host._stop, "wait", return_value=False):
+            host._run()
+
+        self.assertEqual(logs, [
+            "rex host 'box' error: network unreachable",
+            "rex host 'box' error: connection refused",
+            "rex host 'box' connected (http://127.0.0.1:7297)",
+            "rex host 'box' error: network unreachable",
+        ])
+
+    def test_terminal_stream_deduplicates_consecutive_error_logs(self):
+        logs = []
+        host = mock.MagicMock()
+        host.active_endpoint.return_value = {"scheme": "http", "host": "127.0.0.1", "port": 7297}
+        ctrl = mock.MagicMock()
+        host.control = ctrl
+        stream = RexTerminalStream(
+            host, "s1", "b1",
+            on_bytes=lambda *_a, **_kw: None,
+            log=logs.append,
+        )
+
+        attempts = {"n": 0}
+
+        def fake_call(method, payload=None, timeout=8.0):
+            attempts["n"] += 1
+            n = attempts["n"]
+            if n in (1, 2):
+                raise ConnectionError("socket down")
+            if n == 3:
+                raise ConnectionError("timeout")
+            stream._stop.set()
+            raise ConnectionError("stopped")
+
+        ctrl.call.side_effect = fake_call
+        with mock.patch.object(stream._stop, "wait", return_value=False):
+            stream._run()
+
+        self.assertEqual(logs, [
+            "rex data stream b1: socket down",
+            "rex data stream b1: timeout",
+        ])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

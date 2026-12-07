@@ -179,6 +179,7 @@ class RexHost:
 
     def _run(self):
         backoff = 1.0
+        last_error = None
         while not self._stop.is_set():
             try:
                 if self.parsed["scheme"] == "ssh":
@@ -217,6 +218,7 @@ class RexHost:
                     self.connected = True
                     self.error = None
                 backoff = 1.0
+                last_error = None
 
                 self._sync_initial(ctrl, welcome)
                 if self._manager is not None and not self._stop.is_set():
@@ -228,9 +230,12 @@ class RexHost:
                     self._wake.clear()
             except Exception as e:
                 if not self._stop.is_set():
-                    self.error = str(e)
+                    err = str(e)
+                    self.error = err
                     self.connected = False
-                    self.log(f"rex host {self.label!r} error: {e}")
+                    if err != last_error:
+                        last_error = err
+                        self.log(f"rex host {self.label!r} error: {err}")
             finally:
                 self._teardown_connection(clean=self._stop.is_set())
 

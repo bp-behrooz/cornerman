@@ -4,7 +4,6 @@ import base64
 import json
 import struct
 import threading
-import time
 
 from .endpoint import Endpoint
 from .errors import RexApiError
@@ -68,11 +67,12 @@ class RexTerminalStream:
 
     def _run(self):
         fresh = True
+        last_error = None
         while not self._stop.is_set():
             endpoint = self.host.active_endpoint()
             ctrl = self.host.control
             if endpoint is None or ctrl is None:
-                time.sleep(0.5)
+                self._stop.wait(0.5)
                 continue
             try:
                 if fresh or not self._token:
@@ -115,17 +115,18 @@ class RexTerminalStream:
                 if not msg or msg[0] != "binary":
                     ws.close()
                     fresh = True
-                    time.sleep(0.5)
+                    self._stop.wait(0.5)
                     continue
                 welcome = msg[1]
                 if not welcome or welcome[0] != 0x81 or len(welcome) < 32:
                     self._token = None
                     ws.close()
                     fresh = True
-                    time.sleep(0.5)
+                    self._stop.wait(0.5)
                     continue
 
                 self._token = welcome[1:17]
+                last_error = None
                 nonce = struct.unpack_from("<Q", welcome, 24)[0]
                 self._nonce = nonce
                 self._marker = f"\x1b_rex1;{nonce};".encode("ascii")
@@ -150,10 +151,16 @@ class RexTerminalStream:
                 if e.code in ("not_found", "session_not_found"):
                     break
                 fresh = True
-                self.log(f"rex data stream {self.block_id}: {e}")
+                err = str(e)
+                if err != last_error:
+                    last_error = err
+                    self.log(f"rex data stream {self.block_id}: {err}")
             except Exception as e:
                 if not self._stop.is_set():
-                    self.log(f"rex data stream {self.block_id}: {e}")
+                    err = str(e)
+                    if err != last_error:
+                        last_error = err
+                        self.log(f"rex data stream {self.block_id}: {err}")
                 fresh = False
             finally:
                 with self._ws_lock:
@@ -162,7 +169,7 @@ class RexTerminalStream:
                 if ws is not None:
                     ws.close(1000 if self._stop.is_set() else 1001, "")
             if not self._stop.is_set():
-                time.sleep(0.8)
+                self._stop.wait(0.8)
         self._seeded.set()
 
     def _feed(self, chunk):
