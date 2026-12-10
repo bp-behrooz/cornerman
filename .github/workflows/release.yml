@@ -106,6 +106,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - name: Download release zip artifact
         uses: actions/download-artifact@v8
         with:
@@ -127,10 +130,31 @@ jobs:
               --repo "$GITHUB_REPOSITORY" \
               --clobber
           else
+            NOTES_FILE="$(mktemp)"
+            trap 'rm -f "$NOTES_FILE"' EXIT
+            PREV_TAG="$(git describe --tags --abbrev=0 --match 'v[0-9]*' "${GITHUB_REF_NAME}^" 2>/dev/null || true)"
+            if [ -n "$PREV_TAG" ]; then
+              RANGE="${PREV_TAG}..${GITHUB_REF_NAME}"
+            else
+              RANGE="${GITHUB_REF_NAME}"
+            fi
+            CHANGES="$(git log --no-merges --format='- %s (%h)' "$RANGE")"
+            if [ -z "$CHANGES" ]; then
+              CHANGES="$(git log --format='- %s (%h)' "$RANGE")"
+            fi
+            {
+              echo "## What's Changed"
+              echo
+              printf '%s\n' "${CHANGES:-- No changes recorded.}"
+              if [ -n "$PREV_TAG" ]; then
+                echo
+                echo "**Full Changelog**: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/${PREV_TAG}...${GITHUB_REF_NAME}"
+              fi
+            } > "$NOTES_FILE"
             gh release create "$GITHUB_REF_NAME" \
               "dist/cornerman-${VERSION}.zip" \
               "dist/cornerman-${VERSION}.zip.sha256" \
               --repo "$GITHUB_REPOSITORY" \
               --title "Cornerman $GITHUB_REF_NAME" \
-              --generate-notes
+              --notes-file "$NOTES_FILE"
           fi
