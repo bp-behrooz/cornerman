@@ -1,6 +1,6 @@
 # Installing Cornerman
 
-Cornerman targets **Steam Game Mode** (SteamOS, Bazzite, CachyOS) and **Steam Big Picture Mode** on Desktop Linux via **Decky Loader**.
+Cornerman targets **Steam Game Mode** (SteamOS, Bazzite, CachyOS) and **Steam Big Picture Mode** on Desktop Linux via **Decky Loader** (**Linux only, `x86_64` and `aarch64`/ARM64**).
 
 ## 1. Quick install (one-liner)
 

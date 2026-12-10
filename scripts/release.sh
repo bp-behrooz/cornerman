@@ -162,6 +162,9 @@ with zipfile.ZipFile(path) as z:
     package = json.loads(z.read("cornerman/package.json"))
     if package.get("version") != version:
         fail(f"package.json version {package.get('version')!r} != {version}")
+    expected_repo = "https://github.com/bp-behrooz/cornerman"
+    if package.get("repository") != expected_repo:
+        fail(f"package.json repository {package.get('repository')!r} != {expected_repo!r}")
 
     if f'VERSION = "{version}"' not in z.read(
             "cornerman/daemon/cornerman.py").decode():

@@ -60,6 +60,20 @@ while [ "$#" -gt 0 ]; do
     esac
 done
 
+OS="$(uname -s 2>/dev/null || echo unknown)"
+ARCH="$(uname -m 2>/dev/null || echo unknown)"
+if [ "$OS" != "Linux" ]; then
+    echo "error: Cornerman is Linux-only (detected OS: $OS)" >&2
+    exit 1
+fi
+case "$ARCH" in
+    x86_64|amd64|aarch64|arm64) ;;
+    *)
+        echo "error: Cornerman supports Linux x86_64 and aarch64/ARM64 only (detected arch: $ARCH)" >&2
+        exit 1
+        ;;
+esac
+
 for cmd in curl sha256sum; do
     if ! command -v "$cmd" >/dev/null 2>&1; then
         echo "error: required command not found: $cmd" >&2

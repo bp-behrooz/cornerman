@@ -1,8 +1,16 @@
 {
   "name": "cornerman",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Decky plugin for the Cornerman terminal overlay and voice input.",
   "license": "MIT",
+  "repository": "https://github.com/bp-behrooz/cornerman",
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "x64",
+    "arm64"
+  ],
   "type": "module",
   "scripts": {
     "build": "node build.mjs"

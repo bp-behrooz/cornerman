@@ -15,7 +15,7 @@ if _ROOT_DIR not in sys.path:
 
 from daemon.http.daemon_server import DaemonServer  # noqa: E402
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 
 if __name__ == "__main__":
     sys.exit(DaemonServer.main(sys.argv, version=VERSION))

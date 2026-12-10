@@ -1,6 +1,6 @@
 # cornerman
 
-A transparent terminal overlay for **Steam Game Mode** (SteamOS / Bazzite / CachyOS) and **Steam Big Picture Mode** (via Decky Loader). Cornerman shows an agent's terminal over your game, speaks up when the agent is blocked or errored, and takes push-to-talk voice replies without leaving the controller.
+A transparent terminal overlay for **Steam Game Mode** (SteamOS / Bazzite / CachyOS) and **Steam Big Picture Mode** on Desktop Linux via Decky Loader (**Linux only, `x86_64` and `aarch64`/ARM64**). Cornerman shows an agent's terminal over your game, speaks up when the agent is blocked or errored, and takes push-to-talk voice replies without leaving the controller.
 
 Agents publish [OSC 7501](https://www.superlogical.com/rex/docs/build/program-status) state from inside their pty; Cornerman decides what that means for the mic, speech, cards, and QAM. Any TUI works: `opencode`, `pi`, Claude Code, Codex, or any shell program.
 

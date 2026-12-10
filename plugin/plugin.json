@@ -2,7 +2,7 @@
   "name": "Cornerman",
   "author": "behrooz",
   "description": "Terminal overlay and voice input for OSC 7501 agents in Steam Game Mode.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "flags": [],
   "api_version": 1,
   "publish": {
@@ -12,6 +12,6 @@
       "osc7501",
       "voice"
     ],
-    "description": "Shows an agent's terminal over the game, speaks blocked/error states, and takes push-to-talk replies."
+    "description": "Terminal overlay & push-to-talk voice input for AI coding agents, Rex, and CLI/SSH terminals over games. Linux only (x86_64 and ARM64)."
   }
 }

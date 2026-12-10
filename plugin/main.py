@@ -24,7 +24,7 @@ from backend.voice_setup import VoiceSetupManager  # noqa: E402
 
 # Must match daemon/cornerman.py VERSION; a mismatch means the running daemon is
 # old code, so it is shut down and replaced (a plugin update does not stop it).
-DAEMON_VERSION = "0.1.0"
+DAEMON_VERSION = "0.1.1"
 
 
 class Plugin:

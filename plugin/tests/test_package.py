@@ -79,6 +79,11 @@ class Package(unittest.TestCase):
         self.assertTrue(all(n.startswith("cornerman/") for n in names))
         self.assertFalse(any("__pycache__" in n or n.endswith(".pyc") for n in names))
 
+    def test_zip_package_json_declares_repository(self):
+        with zipfile.ZipFile(self.zip) as z:
+            data = json.loads(z.read("cornerman/package.json"))
+        self.assertEqual(data.get("repository"), "https://github.com/bp-behrooz/cornerman")
+
     def test_extracted_plugin_main_imports(self):
         with tempfile.TemporaryDirectory() as dest:
             with zipfile.ZipFile(self.zip) as z:
