@@ -1,6 +1,9 @@
 <!doctype html>
 <html>
-  <head><meta charset="utf-8" /><title>cornerman L4 harness</title></head>
+  <head>
+    <meta charset="utf-8" /><title>cornerman L4 harness</title>
+    <style>#settings { position: relative; z-index: 10000; }</style>
+  </head>
   <body>
     <div id="root"></div>
     <div id="settings"></div>
@@ -80,6 +83,7 @@
         id: "QuickAccess",
         m_Root: { m_element: { ownerDocument: { defaultView: {
           innerWidth: 1920, innerHeight: 800,
+          focus: () => { window.__qamFocusCalls = (window.__qamFocusCalls || 0) + 1; },
           getComputedStyle: (el) => ({ backgroundColor: el.__bg || "transparent" }),
           document: {
             hasFocus: () => window.__qamVisible,

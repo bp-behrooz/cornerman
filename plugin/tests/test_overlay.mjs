@@ -196,10 +196,25 @@ const wheelScroll = await waitFor(async () =>
     (await api()).find((call) => call[0] === "scroll_preview" && call[2] < 0),
     "wheel preview scroll");
 assert.equal(wheelScroll[1], "remote-pi", "wheel scroll targets the preview");
+// Tapping the preview shield bounces focus back to the QAM window and ignores
+// the brief transient window.blur while document.hasFocus() remains true.
+const shield = page.locator('[data-cornerman-preview-shield="1"]');
+await waitFor(async () => (await shield.count()) === 1, "preview shield mounts");
+await page.evaluate(() => { window.__qamFocusCalls = 0; });
+await shield.click();
+await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+await sleep(200);
+assert.ok(
+    await page.evaluate(() => (window.__qamFocusCalls || 0) > 0),
+    "tapping preview shield restores QAM window focus"
+);
+assert.equal((await ui()).preview, "remote-pi",
+             "preview survives shield tap + transient blur");
 // The gamepad focus we re-asserted for the wheel test is still held; blur it
 // before continuing with the hover-driven cases.
 await page.evaluate(() => window.__focusables["Remote pi"].onBlur());
 await waitFor(async () => (await ui()).preview === null, "preview clears on blur");
+await waitFor(async () => (await shield.count()) === 0, "preview shield unmounts when hidden");
 const keysBefore = (await api()).filter((c) => c[0] === "send_key").length;
 await page.evaluate(() => window.__button(0, 41, false));
 await page.evaluate(() => window.__button(0, 41, true));
@@ -573,6 +588,37 @@ await waitFor(async () => (await ui()).preview === null,
 await page.evaluate(() => { window.__qamVisible = true; });
 await waitFor(async () => page.evaluate(() => window.__cornermanQam === true),
               "QAM visible flag");
+// When QuickAccess nav tree is still active (e.g. Steam Home tap stole DOM
+// focus), QAM must stay visible and previews/focus must survive.
+await page.evaluate(() => window.__focusables["Local shell"].onGamepadFocus());
+await waitFor(async () => (await ui()).preview === "local-shell",
+              "preview before navActive blur test");
+await page.evaluate(() => {
+    window.__navTrees[0].BIsActiveFocus = () => true;
+    window.__qamVisible = false;
+});
+await waitFor(async () => page.evaluate(() => window.__cornermanQamNavActive === true),
+              "navActive becomes true");
+await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+await sleep(400);
+assert.equal(await page.evaluate(() => window.__cornermanQam), true,
+             "QAM stays visible while QuickAccess nav tree is active");
+assert.equal((await ui()).preview, "local-shell",
+             "preview survives blur while QuickAccess nav tree is active");
+await page.evaluate(() => window.__focusables["Review"].onGamepadFocus());
+await waitFor(async () => (await ui()).preview === "review",
+              "gamepad navigation still switches preview while nav tree is active");
+await page.evaluate(() => {
+    window.__navTrees[0].BIsActiveFocus = () => false;
+});
+await waitFor(async () => (await ui()).preview === null,
+              "preview clears when nav tree becomes inactive");
+await page.evaluate(() => {
+    delete window.__navTrees[0].BIsActiveFocus;
+    window.__qamVisible = true;
+});
+await waitFor(async () => page.evaluate(() => window.__cornermanQam === true),
+              "QAM visible flag restored");
 await page.evaluate(() => window.__focusables["Local shell"].onGamepadFocus());
 await waitFor(async () => (await ui()).preview === "local-shell",
               "preview before opening a subpage");

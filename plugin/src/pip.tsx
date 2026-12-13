@@ -302,7 +302,7 @@ const previewRect = (screen: Screen, config: Config | null,
     };
 };
 
-const quickAccessWindow = (): Window | null => {
+const quickAccessTree = (): any => {
     try {
         const trees = typeof getGamepadNavigationTrees === "function"
             ? getGamepadNavigationTrees() : null;
@@ -310,25 +310,49 @@ const quickAccessWindow = (): Window | null => {
         for (const tree of trees) {
             const id = String(tree?.id ?? "").toLowerCase();
             if (!id.includes("quickaccess") && !id.includes("qam")) continue;
-            const win = tree?.m_Root?.m_element?.ownerDocument?.defaultView;
-            if (win) return win;
+            if (tree?.m_Root?.m_element?.ownerDocument?.defaultView) return tree;
         }
         return null;
     } catch { return null; }
 };
 
+const quickAccessWindow = (): Window | null =>
+    quickAccessTree()?.m_Root?.m_element?.ownerDocument?.defaultView ?? null;
+
 const qamVisibleNow = () => {
-    const win = quickAccessWindow();
-    if (!win) return false;
+    const tree = quickAccessTree();
+    const win = tree?.m_Root?.m_element?.ownerDocument?.defaultView ?? null;
+    if (!win) {
+        (globalThis as any).__cornermanQamNavActive = false;
+        (globalThis as any).__cornermanQam = false;
+        return false;
+    }
     try {
         const doc: any = win.document;
-        // A hidden document is authoritative; hasFocus() alone can stay true
-        // after the QAM slides away in some Steam builds.
-        const visible = !doc.hidden
-            && (typeof doc.hasFocus === "function" ? doc.hasFocus() : true);
+        if (doc.hidden) {
+            (globalThis as any).__cornermanQamNavActive = false;
+            (globalThis as any).__cornermanQam = false;
+            return false;
+        }
+        const domFocus = typeof doc.hasFocus === "function" ? !!doc.hasFocus() : true;
+        let navActive = false;
+        try {
+            if (typeof tree?.BIsActiveFocus === "function") {
+                navActive = !!tree.BIsActiveFocus();
+            } else if (typeof tree?.BIsActive === "function") {
+                navActive = !!tree.BIsActive();
+            } else if (typeof tree?.m_Root?.BFocusWithin === "function") {
+                navActive = !!tree.m_Root.BFocusWithin();
+            }
+        } catch { /* older Steam build */ }
+        const visible = domFocus || navActive;
+        (globalThis as any).__cornermanQamNavActive = navActive;
         (globalThis as any).__cornermanQam = visible;
         return visible;
-    } catch { return false; }
+    } catch {
+        (globalThis as any).__cornermanQamNavActive = false;
+        return false;
+    }
 };
 
 const useQamVisible = () => {
@@ -717,5 +741,38 @@ export const CornermanOverlay = () => {
         (globalThis as any).__cornermanQamClassNames = qamInfo.classNames;
     }, [inGame, screen, previewBounds, previewSession, qamInfo]);
 
-    return null;
+    const absorbPreviewTouch = (event: any) => {
+        event.preventDefault();
+        event.stopPropagation();
+        (globalThis as any).__cornermanShieldTapAt = Date.now();
+        const restore = () => {
+            const win = quickAccessWindow();
+            try { win?.focus?.(); } catch { /* ignore */ }
+        };
+        restore();
+        setTimeout(restore, 0);
+        setTimeout(restore, 50);
+    };
+
+    if (!previewBounds) return null;
+    return (
+        <div
+            data-cornerman-preview-shield="1"
+            onPointerDown={absorbPreviewTouch}
+            onMouseDown={absorbPreviewTouch}
+            onTouchStart={absorbPreviewTouch}
+            onClick={absorbPreviewTouch}
+            style={{
+                position: "fixed",
+                left: `${Math.round(previewBounds.x)}px`,
+                top: `${Math.round(previewBounds.y)}px`,
+                width: `${Math.round(previewBounds.width)}px`,
+                height: `${Math.round(previewBounds.height)}px`,
+                background: "transparent",
+                pointerEvents: "auto",
+                touchAction: "none",
+                zIndex: 9999,
+            }}
+        />
+    );
 };

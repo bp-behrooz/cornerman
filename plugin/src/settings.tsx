@@ -788,6 +788,18 @@ export const CornermanSettings = () => {
     // soon as the QAM content is hidden/unmounted or focus leaves the rows.
     useEffect(() => {
         const clear = () => clearFocus();
+        const onWindowBlur = () => {
+            const tapAt = Number((globalThis as any).__cornermanShieldTapAt) || 0;
+            if ((globalThis as any).__cornermanQamNavActive || Date.now() - tapAt < 300) {
+                setTimeout(() => {
+                    const active = Boolean((globalThis as any).__cornermanQamNavActive)
+                        || (typeof document !== "undefined" && document.hasFocus());
+                    if (!active) clearFocus();
+                }, 100);
+                return;
+            }
+            clearFocus();
+        };
         const visibility = () => {
             if (document.visibilityState === "hidden") clear();
         };
@@ -801,11 +813,11 @@ export const CornermanSettings = () => {
                 if (!active?.closest?.("[data-agent]")) clearFocus();
             }, 0);
         };
-        window.addEventListener("blur", clear);
+        window.addEventListener("blur", onWindowBlur);
         document.addEventListener("visibilitychange", visibility);
         document.addEventListener("focusout", focusout, true);
         return () => {
-            window.removeEventListener("blur", clear);
+            window.removeEventListener("blur", onWindowBlur);
             document.removeEventListener("visibilitychange", visibility);
             document.removeEventListener("focusout", focusout, true);
         };
