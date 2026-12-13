@@ -2,7 +2,7 @@
   "name": "Cornerman",
   "author": "behrooz",
   "description": "Terminal overlay and voice input for OSC 7501 agents in Steam Game Mode.",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "flags": [],
   "api_version": 1,
   "publish": {
