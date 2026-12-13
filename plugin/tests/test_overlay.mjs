@@ -848,9 +848,32 @@ assert.doesNotMatch(await panelText(),
 await page.getByRole("button", { name: "Advanced" }).click();
 await waitFor(async () => /Native renderer/.test(await panelText()),
               "advanced opens for a normal user");
-assert.doesNotMatch(await panelText(),
-                    /Diagnostics|Copy diagnostics|Start Test agent|Restart renderer/,
-                    "normal advanced page keeps only renderer + connection");
+const normalAdvancedText = await panelText();
+assert.match(normalAdvancedText, /Restart renderer/,
+             "Restart renderer is always available in Advanced");
+assert.match(normalAdvancedText, /Debug mode/,
+             "Debug mode toggle is available in Advanced");
+assert.doesNotMatch(normalAdvancedText,
+                    /Diagnostics|Copy diagnostics|Start Test agent|Force hide overlay/,
+                    "normal advanced page hides debug-only sections");
+
+await page.getByLabel("Debug mode").click();
+await waitFor(async () => (await api()).some(
+    (c) => c[0] === "set_debug" && c[1] === true),
+    "Debug mode toggle calls set_debug(true)");
+await waitFor(async () => /Diagnostics/.test(await panelText()),
+              "diagnostics visible when Debug mode is enabled");
+const toggledDebugText = await panelText();
+assert.match(toggledDebugText, /Copy diagnostics/, "toggled debug shows copy diagnostics");
+assert.match(toggledDebugText, /Force hide overlay/, "toggled debug shows force hide");
+assert.match(toggledDebugText, /Start Test agent/, "toggled debug shows test agent");
+
+await page.getByLabel("Debug mode").click();
+await waitFor(async () => (await api()).some(
+    (c) => c[0] === "set_debug" && c[1] === false),
+    "Debug mode toggle calls set_debug(false)");
+await waitFor(async () => !/Diagnostics/.test(await panelText()),
+              "diagnostics hide again when Debug mode is disabled");
 
 await page.evaluate(() => {
     window.__debug = true;

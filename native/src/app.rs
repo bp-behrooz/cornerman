@@ -375,6 +375,9 @@ impl App {
             self.hide_at = None;
             if !self.visible {
                 window.set_visible(true);
+                if let Err(e) = set_gamescope_atom(&window) {
+                    warn!("gamescope atom: {e}");
+                }
                 self.visible = true;
             }
         } else if self.visible {

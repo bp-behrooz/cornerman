@@ -55,6 +55,7 @@ class Plugin:
         self._preview_session = None
         self._force_hidden_until = 0.0
         self._poll_task = None
+        self._ui_ready = False
 
     def _get_config(self):
         return self._config
@@ -242,9 +243,12 @@ class Plugin:
         except Exception as e:
             decky.logger.warning(f"client_log failed: {e}")
 
+    def _debug_enabled(self):
+        return bool(self._config.get("debug")) or PluginPaths.debug_enabled()
+
     async def client_log(self, message):
         """Append a frontend diagnostic line next to daemon.log/native.log."""
-        if not PluginPaths.debug_enabled():
+        if not self._debug_enabled():
             return {"ok": True, "skipped": True}
         try:
             await self._run(self._write_client_log, message)
@@ -274,7 +278,7 @@ class Plugin:
         diag = {
             "url": self._config["url"],
             "spawn_error": self._daemon._spawn_error,
-            "debug": PluginPaths.debug_enabled(),
+            "debug": self._debug_enabled(),
         }
         env = PluginPaths.spawn_env()
         sock = env.get("SSH_AUTH_SOCK")
@@ -405,6 +409,10 @@ class Plugin:
 
     async def set_ui(self, state):
         """Publish the QAM's overlay policy to the native renderer (/ui)."""
+        if not self._ui_ready:
+            self._ui_ready = True
+            if self._config["native"]:
+                await self._run(self._native.restart_if_boot_stale)
         try:
             return await self._run(
                 self._http.http_json,
@@ -425,12 +433,29 @@ class Plugin:
             PluginPaths.settings_path(), native=enabled
         )
         if enabled:
+            await self._run(self._native.reset_spawn_backoff)
             await self._run(self._native.ensure_native)
         else:
             await self._run(self._native.stop_native)
         return {
             "ok": True,
             "config": self._config,
+            "native": await self.get_native_status(),
+        }
+
+    async def set_debug(self, enabled):
+        enabled = bool(enabled)
+        self._config = ConfigStore.save_config(
+            PluginPaths.settings_path(), debug=enabled
+        )
+        if self._config["native"]:
+            await self._run(self._native.restart_native_sync, "debug")
+        effective = self._debug_enabled()
+        return {
+            "ok": True,
+            "config": self._config,
+            "debug": effective,
+            "env_forced": PluginPaths.debug_enabled() and not enabled,
             "native": await self.get_native_status(),
         }
 

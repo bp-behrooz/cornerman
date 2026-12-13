@@ -147,6 +147,7 @@ class ConfigStore:
         qam_widths=None,
         theme=None,
         rex_hosts=None,
+        debug=None,
     ):
         host = str(host or "").strip() or DEFAULTS["host"]
         try:
@@ -171,6 +172,7 @@ class ConfigStore:
         except (TypeError, ValueError):
             native_opacity = 0.82
         theme = "light" if str(theme or "").strip().lower() == "light" else "dark"
+        debug = bool(debug)
         return {
             "host": host,
             "port": port,
@@ -185,6 +187,7 @@ class ConfigStore:
             "native_opacity": native_opacity,
             "qam_widths": cls.normalize_qam_widths(qam_widths),
             "theme": theme,
+            "debug": debug,
             "url": f"http://{host}:{port}",
         }
 
@@ -223,6 +226,7 @@ class ConfigStore:
             raw.get("qam_widths"),
             raw.get("theme"),
             raw.get("rex_hosts"),
+            raw.get("debug"),
         )
 
     @classmethod
@@ -243,6 +247,7 @@ class ConfigStore:
             "native_opacity",
             "qam_widths",
             "theme",
+            "debug",
         }
         merged = {k: changes.get(k, cfg[k]) for k in allowed}
         cfg = cls.normalize_config(**merged)

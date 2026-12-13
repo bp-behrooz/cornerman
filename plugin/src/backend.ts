@@ -59,6 +59,7 @@ export interface Config {
     native_opacity: number;
     qam_widths: Record<string, number>;
     theme: "dark" | "light";
+    debug?: boolean;
     url: string;
 }
 
@@ -332,6 +333,14 @@ export const getPreviewSession =
 export const getNativeStatus = callable<[], NativeStatus>("get_native_status");
 export const setNative =
     callable<[boolean], { ok: boolean; config: Config; native: NativeStatus }>("set_native");
+export const setDebug =
+    callable<[boolean], {
+        ok: boolean;
+        config: Config;
+        debug: boolean;
+        env_forced?: boolean;
+        native: NativeStatus;
+    }>("set_debug");
 export const setNativeOpacity = callable<[number], Config>("set_native_opacity");
 export const setTerminalTheme = callable<[string], Config>("set_terminal_theme");
 export const setQamWidth =

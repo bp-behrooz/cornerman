@@ -35,6 +35,7 @@
         native: true,
         native_opacity: 0.82,
         qam_widths: {},
+        debug: false,
         url: "http://127.0.0.1:8734",
       };
 
@@ -154,7 +155,7 @@
                 sink: "alsa_output.pci-0.analog-stereo",
               };
             if (name === "get_diagnostics")
-              return { url: config().url, debug: !!window.__debug,
+              return { url: config().url, debug: !!(window.__debug || config().debug),
                        health: { ok: true, version: "test",
                                  stt: { engine: "faster-whisper",
                                         model: "base.en", available: !!window.__voiceAvailable } },
@@ -193,6 +194,17 @@
             if (name === "set_native") {
               config().native = !!args[0];
               return { ok: true, config: snapshot(), native: window.__nativeStatus() };
+            }
+            if (name === "set_debug") {
+              config().debug = !!args[0];
+              const effective = !!(window.__debug || config().debug);
+              return {
+                ok: true,
+                config: snapshot(),
+                debug: effective,
+                env_forced: !!window.__debug && !config().debug,
+                native: window.__nativeStatus(),
+              };
             }
             if (name === "set_native_opacity") {
               config().native_opacity = Number(args[0]);

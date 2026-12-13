@@ -150,6 +150,7 @@ class PluginBackendTest(unittest.TestCase):
             sorted(on_disk),
             [
                 "agents",
+                "debug",
                 "host",
                 "native",
                 "native_opacity",
@@ -1154,3 +1155,104 @@ class PluginBackendTest(unittest.TestCase):
             plugin._daemon.ensure_daemon()
         env = popen.call_args.kwargs["env"]
         self.assertTrue(env.get("CORNERMAN_LOG_FILE", "").endswith("daemon.log"))
+
+    def test_set_native_true_resets_spawn_backoff(self):
+        plugin = self.mod.Plugin()
+        plugin._native._last_native_spawn = time.time()
+        plugin._native._native_restart_delay = 60.0
+        with mock.patch.object(
+            plugin._native, "native_binary", return_value="/bin/true"
+        ), mock.patch.object(native_manager.subprocess, "Popen") as popen:
+            popen.return_value = FakeProc()
+            out = asyncio.run(plugin.set_native(True))
+        self.assertTrue(out["ok"])
+        popen.assert_called_once()
+
+    def test_stop_native_waits_for_adopted_pid_and_escalates_to_sigkill(self):
+        plugin = self.mod.Plugin()
+        plugin._native._native_pid = 43210
+        alive_checks = [True, True, True, True]
+        kills = []
+        clock = iter([0.0, 0.5, 2.5, 2.5, 2.6, 3.1])
+        with mock.patch.object(
+            plugin._native, "_is_overlay_pid", side_effect=lambda _pid: alive_checks.pop(0) if alive_checks else False
+        ), mock.patch.object(
+            native_manager.os, "kill", side_effect=lambda pid, sig: kills.append((pid, sig))
+        ), mock.patch.object(
+            native_manager.time, "monotonic", side_effect=lambda: next(clock, 10.0)
+        ), mock.patch.object(
+            native_manager.time, "sleep", return_value=None
+        ):
+            plugin._native.stop_native()
+        self.assertEqual(
+            kills,
+            [(43210, native_manager.signal.SIGTERM), (43210, native_manager.signal.SIGKILL)],
+        )
+
+    def test_set_debug_persists_gates_diagnostics_and_restarts_native(self):
+        plugin = self.mod.Plugin()
+        log_path = os.path.join(self.tmp.name, "client.log")
+        with mock.patch.dict(os.environ, {"CORNERMAN_DEBUG": ""}, clear=False), mock.patch.object(
+            plugin._native, "restart_native_sync"
+        ) as restart, mock.patch.object(
+            plugin._native, "native_binary", return_value="/bin/true"
+        ), mock.patch.object(native_manager.subprocess, "Popen") as popen:
+            popen.return_value = FakeProc()
+            res = asyncio.run(plugin.set_debug(True))
+            self.assertTrue(res["ok"])
+            self.assertTrue(res["debug"])
+            self.assertTrue(res["config"]["debug"])
+            self.assertFalse(res["env_forced"])
+            restart.assert_called_once_with("debug")
+
+            diag = asyncio.run(plugin.get_diagnostics())
+            self.assertTrue(diag["debug"])
+
+            log_res = asyncio.run(plugin.client_log("from config debug"))
+            self.assertFalse(log_res.get("skipped", False))
+            self.assertIn("from config debug", Path(log_path).read_text(encoding="utf-8"))
+
+            plugin._native.ensure_native()
+            self.assertIn("--verbose", popen.call_args.args[0])
+
+            res_off = asyncio.run(plugin.set_debug(False))
+            self.assertFalse(res_off["debug"])
+            self.assertFalse(res_off["config"]["debug"])
+            self.assertFalse(asyncio.run(plugin.get_diagnostics())["debug"])
+
+    def test_set_ui_restarts_boot_stale_renderer_once(self):
+        plugin = self.mod.Plugin()
+        plugin._config = ConfigStore.normalize_config(native=True)
+        plugin._native._native_proc = FakeProc()
+        plugin._native._native_last_start = time.time() - 10.0
+        Path(plugin._native._native_state_file).write_text(
+            json.dumps({"frames": 0}), encoding="utf-8"
+        )
+        with mock.patch.object(
+            plugin._native, "restart_native_sync"
+        ) as restart, mock.patch.object(
+            plugin._http, "http_json", return_value={"ok": True}
+        ):
+            asyncio.run(plugin.set_ui({"mode": "hidden"}))
+            asyncio.run(plugin.set_ui({"mode": "hidden"}))
+        restart.assert_called_once_with("ui-ready")
+
+    def test_restart_if_boot_stale_skips_active_or_fresh_renderer(self):
+        plugin = self.mod.Plugin()
+        plugin._config = ConfigStore.normalize_config(native=True)
+        plugin._native._native_proc = FakeProc()
+        plugin._native._native_last_start = time.time() - 10.0
+        Path(plugin._native._native_state_file).write_text(
+            json.dumps({"frames": 3}), encoding="utf-8"
+        )
+        with mock.patch.object(plugin._native, "restart_native_sync") as restart:
+            self.assertFalse(plugin._native.restart_if_boot_stale())
+            restart.assert_not_called()
+
+        plugin._native._native_last_start = time.time() - 1.0
+        Path(plugin._native._native_state_file).write_text(
+            json.dumps({"frames": 0}), encoding="utf-8"
+        )
+        with mock.patch.object(plugin._native, "restart_native_sync") as restart:
+            self.assertFalse(plugin._native.restart_if_boot_stale())
+            restart.assert_not_called()

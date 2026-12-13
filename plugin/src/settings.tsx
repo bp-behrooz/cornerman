@@ -46,6 +46,7 @@ import {
     sendKey,
     SessionSummary,
     setConfig,
+    setDebug,
     setNative,
     setNativeOpacity,
     setOverlay,
@@ -275,7 +276,7 @@ export const CornermanSettings = () => {
     const [tts, setTtsState] = useState<TtsStatus | null>(null);
     const [sources, setSources] = useState<any>(null);
     const [diag, setDiag] = useState<Diagnostics | null>(null);
-    const debug = Boolean(diag?.debug);
+    const debug = Boolean(config?.debug || diag?.debug);
     const [voiceSetup, setVoiceSetup] = useState<VoiceSetupStatus | null>(null);
     const [native, setNativeState] = useState<NativeStatus | null>(null);
     const [draftHost, setDraftHost] = useState("127.0.0.1");
@@ -2203,19 +2204,71 @@ export const CornermanSettings = () => {
                         + `${native.state.visible ? "visible" : "hidden"} · `
                         + `qam ${native.state.qam ? "open" : "closed"}` : ""}
                 </div></PanelSectionRow>
-                {debug ? (
-                    <PanelSectionRow>
-                        <ButtonItem layout="below" onClick={() => {
-                            void restartNative().then((s) => {
-                                setNativeState(s);
-                                setNote(s.running ? "renderer restarted" : s.error ?? "restart failed");
-                            }).catch((e) => setNote(`renderer: ${e}`));
-                        }}>Restart renderer</ButtonItem>
-                    </PanelSectionRow>
-                ) : null}
+                <PanelSectionRow>
+                    <ButtonItem layout="below" onClick={() => {
+                        void restartNative().then((s) => {
+                            setNativeState(s);
+                            setNote(s.running ? "renderer restarted" : s.error ?? "restart failed");
+                        }).catch((e) => setNote(`renderer: ${e}`));
+                    }}>Restart renderer</ButtonItem>
+                </PanelSectionRow>
                 {native?.log_tail ? (
                     <PanelSectionRow><pre style={logStyle}>{native.log_tail}</pre></PanelSectionRow>
                 ) : null}
+            </PanelSection>
+            <PanelSection title="Connection">
+                <PanelSectionRow>
+                    <QamTextField label="Host" value={draftHost}
+                                  onChange={(e) => setDraftHost(e.target.value)} />
+                </PanelSectionRow>
+                <PanelSectionRow>
+                    <QamTextField label="Port" value={draftPort} mustBeNumeric
+                                  onChange={(e) => setDraftPort(e.target.value)} />
+                </PanelSectionRow>
+                <PanelSectionRow>
+                    <QamTextField label="Token" value={draftToken} bIsPassword
+                                  enterKeyHint="done"
+                                  onChange={(e) => setDraftToken(e.target.value)} />
+                </PanelSectionRow>
+                <PanelSectionRow>
+                    <ButtonItem layout="below" onClick={() => {
+                        void setConfig(draftHost, Number(draftPort) || 8734,
+                                      draftToken, config?.source ?? "")
+                            .then((c) => { applyConfig(c, true); setNote("connection saved"); })
+                            .catch((e) => setNote(`connection: ${e}`));
+                    }}>Save &amp; test</ButtonItem>
+                </PanelSectionRow>
+                <PanelSectionRow>
+                    <ButtonItem layout="below" onClick={() => {
+                        void testConnection().then((r) => {
+                            setNote(r.ok ? `daemon ${r.version ?? "?"}`
+                                : `daemon: ${r.error}`);
+                        }).catch((e) => setNote(`daemon: ${e}`));
+                    }}>Test connection</ButtonItem>
+                </PanelSectionRow>
+                <PanelSectionRow><div style={hint}>
+                    daemon {diag?.health?.version ?? diag?.health_error ?? "?"}
+                    {diag?.env?.ssh_agent ? " · ssh-agent yes" : " · ssh-agent no"}
+                </div></PanelSectionRow>
+            </PanelSection>
+            <PanelSection title="Debug">
+                <PanelSectionRow>
+                    <ToggleField
+                        label="Debug mode"
+                        description="Verbose logs, Diagnostics, and Test agent"
+                        checked={debug}
+                        onChange={(v) => {
+                            void setDebug(v).then((r) => {
+                                applyConfig(r.config);
+                                setNativeState(r.native);
+                                setDiag((old) => old ? { ...old, debug: r.debug } : old);
+                                setNote(r.env_forced
+                                    ? "debug forced by CORNERMAN_DEBUG env"
+                                    : r.debug ? "debug enabled" : "debug disabled");
+                            }).catch((e) => setNote(`debug: ${e}`));
+                        }}
+                    />
+                </PanelSectionRow>
             </PanelSection>
             {debug ? (
                 <PanelSection title="Test agent">
@@ -2270,41 +2323,6 @@ export const CornermanSettings = () => {
                     </PanelSectionRow>
                 </PanelSection>
             ) : null}
-            <PanelSection title="Connection">
-                <PanelSectionRow>
-                    <QamTextField label="Host" value={draftHost}
-                                  onChange={(e) => setDraftHost(e.target.value)} />
-                </PanelSectionRow>
-                <PanelSectionRow>
-                    <QamTextField label="Port" value={draftPort} mustBeNumeric
-                                  onChange={(e) => setDraftPort(e.target.value)} />
-                </PanelSectionRow>
-                <PanelSectionRow>
-                    <QamTextField label="Token" value={draftToken} bIsPassword
-                                  enterKeyHint="done"
-                                  onChange={(e) => setDraftToken(e.target.value)} />
-                </PanelSectionRow>
-                <PanelSectionRow>
-                    <ButtonItem layout="below" onClick={() => {
-                        void setConfig(draftHost, Number(draftPort) || 8734,
-                                      draftToken, config?.source ?? "")
-                            .then((c) => { applyConfig(c, true); setNote("connection saved"); })
-                            .catch((e) => setNote(`connection: ${e}`));
-                    }}>Save &amp; test</ButtonItem>
-                </PanelSectionRow>
-                <PanelSectionRow>
-                    <ButtonItem layout="below" onClick={() => {
-                        void testConnection().then((r) => {
-                            setNote(r.ok ? `daemon ${r.version ?? "?"}`
-                                : `daemon: ${r.error}`);
-                        }).catch((e) => setNote(`daemon: ${e}`));
-                    }}>Test connection</ButtonItem>
-                </PanelSectionRow>
-                <PanelSectionRow><div style={hint}>
-                    daemon {diag?.health?.version ?? diag?.health_error ?? "?"}
-                    {diag?.env?.ssh_agent ? " · ssh-agent yes" : " · ssh-agent no"}
-                </div></PanelSectionRow>
-            </PanelSection>
             {debug ? (
                 <PanelSection title="Diagnostics">
                     {diagnosticsRows}

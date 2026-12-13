@@ -186,6 +186,17 @@ class NativeOverlayManager:
                     os.kill(pid, signal.SIGTERM)
                 except OSError:
                     pass
+                deadline = time.monotonic() + 2.0
+                while time.monotonic() < deadline and self._is_overlay_pid(pid):
+                    time.sleep(0.05)
+                if self._is_overlay_pid(pid):
+                    try:
+                        os.kill(pid, signal.SIGKILL)
+                    except OSError:
+                        pass
+                    kill_deadline = time.monotonic() + 0.5
+                    while time.monotonic() < kill_deadline and self._is_overlay_pid(pid):
+                        time.sleep(0.05)
             try:
                 os.unlink(self._native_pid_file)
             except OSError:
@@ -230,6 +241,28 @@ class NativeOverlayManager:
                 f"native overlay heartbeat stale ({age_desc}); restarting"
             )
             self.restart_native_sync("heartbeat")
+            return True
+
+    def restart_if_boot_stale(self, min_age=5.0):
+        """Restart a boot-spawned renderer that has never painted a frame yet."""
+        with self._lock:
+            if not self._get_config()["native"]:
+                return False
+            if not self.native_state()["running"]:
+                return False
+            if self._native_last_start <= 0 or time.time() - self._native_last_start < min_age:
+                return False
+            try:
+                with open(self._native_state_file, encoding="utf-8") as f:
+                    state = json.load(f)
+            except (OSError, ValueError):
+                return False
+            if int(state.get("frames") or 0) > 0:
+                return False
+            decky.logger.info(
+                "native overlay spawned at boot with 0 frames; restarting on ui-ready"
+            )
+            self.restart_native_sync("ui-ready")
             return True
 
     def rotate_log_if_needed(self, live=False):
@@ -336,7 +369,7 @@ class NativeOverlayManager:
                     "--state-file",
                     self._native_state_file,
                 ]
-                if PluginPaths.debug_enabled():
+                if cfg.get("debug") or PluginPaths.debug_enabled():
                     args.append("--verbose")
                 if (
                     PluginPaths.cm_env(env, "KEEP_MAPPED", "").strip().lower()
